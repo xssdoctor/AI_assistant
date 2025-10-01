@@ -64,7 +64,7 @@ This file directs human and AI contributors working in this repository. It defin
   - `OAUTH_STORE_KEY` - Fernet encryption key for stored OAuth tokens
 - Secrets handling:
   - Never commit secrets. Use `.env` (git-ignored) locally and secret managers in production.
-  - **OAuth tokens required for both modes:** Run `python scripts/google_oauth_bootstrap.py` to obtain tokens
+  - **OAuth tokens required for both modes:** Run `python -m scripts.google_oauth_bootstrap` to obtain tokens
   - Connectors use your OAuth tokens but OpenAI handles the Google API calls
   - Store OAuth refresh tokens encrypted at rest. Rotate on schedule.
   - Rotate API_TOKEN and OPENAI_API_KEY regularly.
@@ -197,7 +197,7 @@ The plan should be deterministic in structure and friendly in tone:
 4. **Obtain OAuth Tokens:**
 
    ```bash
-   python scripts/google_oauth_bootstrap.py
+   python -m scripts.google_oauth_bootstrap
    ```
 
    - This opens a browser for Google login
@@ -237,7 +237,7 @@ The plan should be deterministic in structure and friendly in tone:
   #   - TIMEZONE (your timezone, e.g., America/Los_Angeles)
 
   # Obtain Google OAuth tokens (one-time setup per account)
-  python scripts/google_oauth_bootstrap.py
+  python -m scripts.google_oauth_bootstrap
   # This opens browser, grants scopes, saves tokens to secrets/tokens/
   # Repeat for each Gmail account you want to use
   ```

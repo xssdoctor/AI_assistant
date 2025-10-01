@@ -35,6 +35,7 @@ cp env.example .env
 # - API_TOKEN: Generate with: python -c "import secrets; print(secrets.token_urlsafe(32))"
 # - GMAIL_ACCOUNT_LIST: Comma-separated Gmail addresses
 # - GCAL_CALENDAR_IDS: Comma-separated calendar IDs (or "primary")
+# - REPORT_RECIPIENTS: Comma-separated recipient emails for the plan
 # - TIMEZONE: e.g., America/Los_Angeles
 # - LLM_PROVIDER: openai_connectors (default)
 # - OPENAI_MODEL: gpt-5 (default)
@@ -55,7 +56,7 @@ cp env.example .env
 **Step 2: Run OAuth Bootstrap**
 
 ```bash
-python scripts/google_oauth_bootstrap.py
+python -m scripts.google_oauth_bootstrap
 ```
 
 - Opens browser for Google login
@@ -84,6 +85,64 @@ curl -H "X-API-Key: $API_TOKEN" http://localhost:8787/game-plan -o plan.pdf
 
 # Or get HTML only (faster, no PDF conversion)
 curl -H "X-API-Key: $API_TOKEN" http://localhost:8787/game-plan > plan.html
+
+### Email the Plan (PDF attachment)
+
+- Configure recipients in `.env`:
+
+```
+REPORT_RECIPIENTS=you@example.com,other@example.com
+```
+
+- Trigger email delivery:
+
+```
+curl -H "X-API-Key: $API_TOKEN" http://localhost:8787/game-plan/email
+```
+
+- The server will:
+  - Generate the HTML plan
+  - Convert to PDF if WeasyPrint is available
+  - Email the plan as a PDF attachment via Gmail API (falls back to HTML if PDF unavailable)
+  - Respond with JSON: `{ ok, message_id, recipients, pdf }`
+
+## 🖨️ PDF Generation (WeasyPrint)
+
+Install system libraries, then the Python package included in `requirements.txt`.
+
+macOS (Homebrew):
+
+```
+brew update
+brew install pango cairo gdk-pixbuf libffi
+source .venv/bin/activate
+pip install -r requirements.txt
+python -c "from weasyprint import HTML; print('ok')"
+```
+
+Ubuntu/Debian:
+
+```
+sudo apt update
+sudo apt install -y libcairo2 libpango-1.0-0 libgdk-pixbuf2.0-0 libffi-dev
+source .venv/bin/activate
+pip install -r requirements.txt
+python -c "from weasyprint import HTML; print('ok')"
+```
+
+Enable in `.env`:
+
+```
+WEASYPRINT_ENABLED=true
+```
+
+Test PDF output:
+
+```
+curl -i -H "X-API-Key: $API_TOKEN" http://localhost:8787/game-plan -o plan.pdf
+```
+
+You should see `Content-Type: application/pdf` and be able to open `plan.pdf`.
 ```
 
 ## 🎯 How It Works

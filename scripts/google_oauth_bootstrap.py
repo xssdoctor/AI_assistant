@@ -3,15 +3,23 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 from pathlib import Path
 
-from google_auth_oauthlib.flow import InstalledAppFlow
-from googleapiclient.discovery import build
+# Ensure project root on sys.path before importing app modules
+ROOT = str(Path(__file__).parent.parent)
+if ROOT not in sys.path:
+    sys.path.insert(0, ROOT)
 
+from dotenv import load_dotenv
+from googleapiclient.discovery import build
+from google_auth_oauthlib.flow import InstalledAppFlow
 from app.google.creds import save_token
 
 
 def main():
+    # Load .env for GOOGLE_* variables if present
+    load_dotenv()
     client_id = os.getenv("GOOGLE_OAUTH_CLIENT_ID")
     client_secret = os.getenv("GOOGLE_OAUTH_CLIENT_SECRET")
     if not client_id or not client_secret:
@@ -21,11 +29,14 @@ def main():
     # Scopes required for OpenAI Connectors
     # See: https://platform.openai.com/docs/guides/tools-connectors-mcp
     scopes = [
-        "https://www.googleapis.com/auth/gmail.modify",  # Required for Gmail connector
-        # Required for Calendar connector
-        "https://www.googleapis.com/auth/calendar.events",
-        "https://www.googleapis.com/auth/userinfo.email",  # Required for profile
-        "https://www.googleapis.com/auth/userinfo.profile",  # Required for profile
+        # Gmail scopes (read + send)
+        "https://www.googleapis.com/auth/gmail.modify",
+        "https://www.googleapis.com/auth/gmail.send",
+        # Calendar read scope
+        "https://www.googleapis.com/auth/calendar.events.readonly",
+        # Profile scopes
+        "https://www.googleapis.com/auth/userinfo.email",
+        "https://www.googleapis.com/auth/userinfo.profile",
         "openid",
     ]
 

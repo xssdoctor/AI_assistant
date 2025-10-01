@@ -3,7 +3,7 @@ from __future__ import annotations
 import os
 from typing import Optional, Any
 
-from .creds import load_token
+from .creds import load_token, save_token
 
 
 DEFAULT_SCOPES = [
@@ -41,6 +41,25 @@ def get_calendar_service(email: str) -> Optional[Any]:
         from googleapiclient.discovery import build  # type: ignore
 
         return build("calendar", "v3", credentials=creds, cache_discovery=False)
+    except Exception:
+        return None
+
+
+def get_access_token(email: str) -> Optional[str]:
+    """Return a fresh OAuth access token for the given account, refreshing if needed."""
+    creds = load_token(email)
+    if not creds:
+        return None
+    try:
+        if hasattr(creds, "expired") and creds.expired and getattr(creds, "refresh_token", None):
+            from google.auth.transport.requests import Request  # type: ignore
+
+            creds.refresh(Request())
+            try:
+                save_token(email, creds)
+            except Exception:
+                pass
+        return getattr(creds, "token", None)
     except Exception:
         return None
 

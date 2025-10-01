@@ -26,7 +26,7 @@ The initial implementation was **based on a misunderstanding** of OpenAI connect
 
    - YOUR application must handle Google OAuth
    - OAuth tokens stored locally (encrypted)
-   - Run `python scripts/google_oauth_bootstrap.py` to obtain tokens
+   - Run `python -m scripts.google_oauth_bootstrap` to obtain tokens
    - Required scopes: `gmail.modify`, `calendar.events`, `userinfo.email`, `userinfo.profile`
 
 2. **API Usage:**
@@ -147,7 +147,7 @@ LLM_PROVIDER=openai_connectors
 ### 4. Obtain OAuth Tokens (REQUIRED!)
 
 ```bash
-python scripts/google_oauth_bootstrap.py
+python -m scripts.google_oauth_bootstrap
 ```
 
 - Opens browser for Google login
@@ -204,7 +204,7 @@ Before using the app, verify:
 - [ ] OAuth 2.0 Client ID created (Desktop app)
 - [ ] Client ID and Secret in `.env`
 - [ ] OPENAI_API_KEY in `.env`
-- [ ] `python scripts/google_oauth_bootstrap.py` run successfully
+- [ ] `python -m scripts.google_oauth_bootstrap` run successfully
 - [ ] Tokens exist in `secrets/tokens/` directory
 - [ ] Flask server starts without errors
 - [ ] `/game-plan` endpoint returns HTML/PDF

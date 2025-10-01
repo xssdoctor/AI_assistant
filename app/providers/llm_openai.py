@@ -1,202 +1,102 @@
 from __future__ import annotations
 
 import datetime as dt
-import json
 import os
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Optional
+
+
+def _system_prompt() -> str:
+    return (
+        "You are a focused daily-planning assistant for a clinical cardiologist who also participates in bug bounty hunting. "
+        "Use Gmail and Google Calendar connectors to: (1) fetch emails from the last 12 hours, (2) fetch events from now-12h to now+24h. "
+        "Produce a concise daily plan. Output HTML only with sections: Today at a Glance, Top Priorities, Hacking Windows, Inbox Highlights, "
+        "Calendar Notes, Learning Queue, Health & Family. Avoid sensitive identifiers."
+    )
+
+
+def _user_prompt(timezone: str, now: dt.datetime) -> str:
+    return (
+        f"Current time: {now.isoformat()} TZ={timezone}. Keep weekday hacking windows to ~2–3h total in short blocks. "
+        f"On weekends, bias to lightweight learning."
+    )
+
+
+def generate_plan_via_openai_mcp(persona: Dict[str, Any], timezone: str, now: dt.datetime) -> Optional[str]:
+    """Generate a Game Plan via OpenAI with Gmail and Google Calendar connectors.
+
+    Attempts the Responses API with connector tools; falls back to Chat Completions.
+    Returns HTML on success, or None to allow server-side fallback.
+    """
+    api_key = os.getenv("OPENAI_API_KEY")
+    if not api_key:
+        return None
+
+    model = os.getenv("OPENAI_MODEL", "gpt-4o-mini")
+    connector_gmail = os.getenv("CONNECTOR_GMAIL_ID", "connector_gmail")
+    connector_calendar = os.getenv("CONNECTOR_GOOGLECALENDAR_ID", "connector_googlecalendar")
+
+    system = _system_prompt()
+    user = _user_prompt(timezone, now)
+
+    # Try Responses API with connectors first
+    try:
+        from openai import OpenAI  # type: ignore
+
+        client = OpenAI(api_key=api_key)
+        tools = [
+            {"type": "connector", "connector": {"id": connector_gmail}},
+            {"type": "connector", "connector": {"id": connector_calendar}},
+        ]
+        resp = client.responses.create(
+            model=model,
+            input=[
+                {"role": "system", "content": system},
+                {"role": "user", "content": user},
+            ],
+            tools=tools,
+            temperature=0.2,
+        )
+        content = getattr(resp, "output_text", None)
+        if content and isinstance(content, str) and "<html" in content.lower():
+            return content
+    except Exception:
+        pass
+
+    # Fallback: Chat Completions (may rely on account-level connectors)
+    try:
+        import openai  # type: ignore
+
+        openai.api_key = api_key
+        resp = openai.chat.completions.create(
+            model=model,
+            messages=[
+                {"role": "system", "content": system},
+                {"role": "user", "content": user},
+            ],
+            temperature=0.2,
+        )
+        content = resp.choices[0].message.content if resp and resp.choices else None
+        if content and "<html" in content.lower():
+            return content
+    except Exception:
+        pass
+
+    return None
 
 
 def generate_plan_via_openai_connectors(
     persona: Dict[str, Any],
     timezone: str,
     now: dt.datetime,
-    gmail_accounts: List[str],
-    calendar_accounts: List[str],
-) -> Optional[str]:
-    """Generate a Game Plan via OpenAI GPT-5 with Gmail and Google Calendar connectors.
+    gmail_accounts,  # unused in this wrapper; connectors handle auth at account level
+    calendar_accounts,  # unused
+):
+    """Compatibility wrapper for existing imports in app.main.
 
-    Requirements:
-    - OPENAI_API_KEY set and valid
-    - OAuth tokens for Gmail and Calendar accounts (via google_oauth_bootstrap.py)
-    - Tokens must have required scopes: gmail.modify, calendar.events, userinfo.email, userinfo.profile
-    - Environment variables:
-      - OPENAI_MODEL (default: "gpt-5")
-
-    Architecture:
-    - Uses OpenAI Responses API with connectors (not Chat Completions API)
-    - Fetches fresh OAuth access tokens for each account
-    - Passes tokens to OpenAI connectors via authorization field
-    - GPT-5 calls Google APIs via connectors and generates HTML output
-
-    Args:
-    - persona: User persona/context dict
-    - timezone: Timezone string (e.g., "America/Los_Angeles")
-    - now: Current datetime
-    - gmail_accounts: List of Gmail account emails
-    - calendar_accounts: List of Gmail account emails that have calendar access
-
-    Returns:
-    - HTML string with the daily Game Plan, or None if generation fails
+    Delegates to generate_plan_via_openai_mcp which uses the Responses API
+    with connector tools, then falls back to chat completions.
     """
-    try:
-        from openai import OpenAI
-    except ImportError:
-        print("OpenAI library not installed")
-        return None
-
-    api_key = os.getenv("OPENAI_API_KEY")
-    if not api_key:
-        print("OPENAI_API_KEY not set")
-        return None
-
-    client = OpenAI(api_key=api_key)
-    model = os.getenv("OPENAI_MODEL", "gpt-5")
-
-    # Get OAuth access tokens for connectors
-    from ..google.services import get_access_token
-
-    # Get access token from first Gmail account for Gmail connector
-    gmail_token = None
-    if gmail_accounts:
-        gmail_token = get_access_token(gmail_accounts[0])
-        if not gmail_token:
-            print(f"Failed to get Gmail access token for {gmail_accounts[0]}")
-
-    # Get access token from first Calendar account for Calendar connector
-    calendar_token = None
-    if calendar_accounts:
-        calendar_token = get_access_token(calendar_accounts[0])
-        if not calendar_token:
-            print(
-                f"Failed to get Calendar access token for {calendar_accounts[0]}")
-
-    # Need at least one connector to work
-    if not gmail_token and not calendar_token:
-        print("No valid OAuth tokens available for connectors")
-        return None
-
-    # Calculate time window
-    twelve_hours_ago = now - dt.timedelta(hours=12)
-    twenty_four_hours_ahead = now + dt.timedelta(hours=24)
-
-    # Determine if weekday or weekend
-    is_weekend = now.weekday() >= 5  # Saturday=5, Sunday=6
-    day_type = "weekend" if is_weekend else "weekday"
-
-    # Build comprehensive system prompt
-    system = """You are a focused daily-planning assistant for a clinical cardiologist who also participates in bug bounty hunting.
-
-PERSONA & CONSTRAINTS:
-- Profession: Clinical cardiologist + active bug bounty hunter
-- Weekdays: Wake 06:00, out 06:40, at work 07:00, leave 15:30
-  - Between patients, total hacking time ~2-3 hours in short blocks
-- Weekends: Home with wife and kids
-  - Total hacking time ~2-3 hours in short blocks  
-- Hacking includes: Working targets, learning techniques, coding tools
-
-YOUR TASK:
-1. Use the Gmail connector to fetch emails from the last 12 hours
-2. Use the Google Calendar connector to fetch events from 12h ago to 24h ahead
-3. Analyze the data and produce a comprehensive, actionable daily Game Plan
-4. Output ONLY valid HTML (no markdown, no code blocks)
-
-OUTPUT FORMAT (HTML):
-Create a beautifully formatted HTML document with these sections:
-
-<html>
-<head>
-    <meta charset="UTF-8">
-    <style>
-        body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif; max-width: 900px; margin: 40px auto; padding: 20px; background: #f5f5f5; }
-        .container { background: white; padding: 40px; border-radius: 8px; box-shadow: 0 2px 8px rgba(0,0,0,0.1); }
-        h1 { color: #1a73e8; border-bottom: 3px solid #1a73e8; padding-bottom: 10px; }
-        h2 { color: #34a853; margin-top: 30px; border-left: 4px solid #34a853; padding-left: 15px; }
-        .priority { background: #fff3cd; padding: 10px; margin: 10px 0; border-radius: 4px; border-left: 4px solid #ffc107; }
-        .time-slot { background: #e8f5e9; padding: 10px; margin: 10px 0; border-radius: 4px; }
-        .email-item { background: #f8f9fa; padding: 10px; margin: 10px 0; border-radius: 4px; }
-        .link { color: #1a73e8; text-decoration: none; }
-        .link:hover { text-decoration: underline; }
-        .note { font-style: italic; color: #666; }
-    </style>
-</head>
-<body>
-    <div class="container">
-        <h1>Daily Game Plan - [Date]</h1>
-        
-        <h2>📅 Today at a Glance</h2>
-        <p>[Timeline summary with key events and available windows]</p>
-        
-        <h2>🎯 Top Priorities</h2>
-        <div class="priority">1. [Priority item with context]</div>
-        <div class="priority">2. [Priority item with context]</div>
-        <div class="priority">3. [Priority item with context]</div>
-        
-        <h2>⚡ Hacking Windows</h2>
-        <div class="time-slot"><strong>[Time]:</strong> [Focus recommendation]</div>
-        
-        <h2>📧 Inbox Highlights</h2>
-        <div class="email-item">
-            <strong>[Topic/Sender]:</strong> [Summary]<br>
-            <a href="[url]" class="link">[Link text]</a>
-        </div>
-        
-        <h2>📆 Calendar Notes</h2>
-        <ul>
-            <li>[Prep notes, travel time, materials needed]</li>
-        </ul>
-        
-        <h2>📚 Learning Queue</h2>
-        <ul>
-            <li><a href="[url]" class="link">[Article/tutorial title]</a> - [1-line context]</li>
-        </ul>
-        
-        <h2>❤️ Health & Family</h2>
-        <p>[Balance reminders, self-care, family time]</p>
-    </div>
-</body>
-</html>
-
-IMPORTANT RULES:
-- Keep tone friendly and concise
-- Respect time constraints (limited hacking windows)
-- On weekends, bias toward lightweight learning over intensive hacking
-- Extract and include relevant links with context
-- Strip email signatures and footer noise
-- NO sensitive personal/medical identifiers
-- NO speculative medical advice
-- Group similar emails by topic
-- Prioritize actionable items over FYI content
-- Output ONLY the HTML (no explanations, no markdown code blocks)"""
-
-    # Build tools list with available connectors
-    tools = []
-
-    if gmail_token:
-        tools.append({
-            "type": "mcp",
-            "server_label": "gmail",
-            "connector_id": "connector_gmail",
-            "authorization": gmail_token,
-            "require_approval": "never",
-        })
-
-    if calendar_token:
-        tools.append({
-            "type": "mcp",
-            "server_label": "google_calendar",
-            "connector_id": "connector_googlecalendar",
-            "authorization": calendar_token,
-            "require_approval": "never",
-        })
-
-    if not tools:
-        print("No connectors available")
-        return None
-
-    # Build input prompt with current context
-    gmail_accounts_str = ", ".join(gmail_accounts) if gmail_accounts else "N/A"
-    calendar_accounts_str = ", ".join(
-        calendar_accounts) if calendar_accounts else "N/A"
+    return generate_plan_via_openai_mcp(persona, timezone, now)
 
     input_prompt = f"""Generate my daily Game Plan for:
 
