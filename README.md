@@ -180,6 +180,8 @@ Your Game Plan includes these sections:
 ```bash
 # Use GPT-5 (recommended, most capable)
 OPENAI_MODEL=gpt-5
+OPENAI_REASONING_EFFORT=medium   # minimal | low | medium | high
+OPENAI_TEXT_VERBOSITY=high       # low | medium | high
 
 # Or use GPT-5 Mini (faster, cheaper)
 OPENAI_MODEL=gpt-5-mini

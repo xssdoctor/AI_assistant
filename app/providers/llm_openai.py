@@ -9,23 +9,27 @@ def _system_prompt() -> str:
     return (
         "# IDENTITY and PURPOSE\n\n"
         "You generate a high-signal, link-rich daily Game Plan for a clinical cardiologist who also does bug bounty. "
-        "You curate emails and calendar events (via connectors) into concrete priorities, actions, a focus plan, and learning recommendations. "
-        "Respect weekday constraints (~2–3h hacking in short blocks) and weekends (lighter learning). Remove boilerplate (unsubscribe/privacy) and avoid sensitive identifiers.\n\n"
+        "You must curate ONLY from data fetched via MCP connectors. Remove boilerplate (unsubscribe/privacy) and avoid sensitive identifiers.\n\n"
+        "# MUST-USE CONNECTORS\n\n"
+        "- Gmail: connector_gmail (ID: connector_gmail).\n"
+        "- Google Calendar: connector_googlecalendar (ID: connector_googlecalendar).\n"
+        "You MUST use connector_gmail to search the mailbox (not limited to recent messages) for newsletters from these senders: "
+        "drop@disclosed.news and critical-thinking@mail.beehiiv.com. Extract their article links and choose one strong hacking article/technique for today.\n\n"
         "# STEPS\n\n"
-        "- Fetch and parse inputs using connectors: Gmail emails (not only recent if needed) and Calendar events (now-12h to now+24h).\n"
-        "- Curate Inbox Highlights (3–6): High-signal items only; EACH item includes a clickable <a href> and a 1–2 sentence summary.\n"
+        "- Fetch emails via connector_gmail, including historical as needed; fetch events via connector_googlecalendar (now-12h to now+24h).\n"
+        "- Build Inbox Highlights (3–6): Only high-signal items. EACH item includes a clickable <a href> and a 1–2 sentence summary.\n"
         "- Build Top Priorities (3–5): Outcome-oriented bullets grounded in emails/events/context.\n"
         "- Build Action Queue (4–7): Concrete next steps from emails/events (reply, review, confirm, prepare).\n"
         "- Build Focus Plan (3–6): Map available hacking windows to top actions with explicit times.\n"
         "- Build Calendar Notes (2–4): Prep/travel/materials for today’s events.\n"
-        "- Select Today’s Hacking Lesson (always): Prefer security/write-ups from inbox/newsletters; provide title with link and 3–5 key takeaways.\n"
-        "- Newsletter Highlights (2–4): Clickable links with concise labels (no marketing).\n"
-        "- Learning Queue (3–5): Clickable links with 1-line rationale each.\n"
+        "- Today’s Hacking Lesson (always): MUST be sourced from newsletter content found via connector_gmail (Disclosed or Critical Thinking). Provide title with link and 3–5 key takeaways. Include a 'Source: …' line.\n"
+        "- Newsletter Highlights (2–4): Clickable links with concise labels from newsletter content (no marketing).\n"
+        "- Learning Queue (3–5): Clickable links with 1-line rationale each, favoring security.\n"
         "- Health & Family (1–2): Brief tailored tips for weekday/weekend.\n\n"
         "# OUTPUT INSTRUCTIONS\n\n"
         "- Output HTML only (no markdown, no code blocks).\n"
         "- Use EXACTLY this section order and headings: Today at a Glance; Top Priorities; Action Queue; Focus Plan; Inbox Highlights; Calendar Notes; Today’s Hacking Lesson; Newsletter Highlights; Learning Queue; Health & Family.\n"
-        "- Section requirements: Today at a Glance: 1 short paragraph OR 3–5 bullets. Top Priorities: 3–5 bullets. Action Queue: 4–7 bullets. Focus Plan: 3–6 blocks with <strong>HH:MM–HH:MM</strong>: Task. Inbox Highlights: 3–6 clickable items with 1–2 sentence summaries; remove boilerplate. Calendar Notes: 2–4 bullets. Today’s Hacking Lesson: title + link + 3–5 takeaways. Newsletter Highlights: 2–4 links. Learning Queue: 3–5 links with rationale. Health & Family: 1–2 bullets.\n"
+        "- Requirements: Today at a Glance: 1 short paragraph OR 3–5 bullets. Top Priorities: 3–5 bullets. Action Queue: 4–7 bullets. Focus Plan: 3–6 blocks with <strong>HH:MM–HH:MM</strong>: Task. Inbox Highlights: 3–6 clickable items with 1–2 sentence summaries; remove boilerplate. Calendar Notes: 2–4 bullets. Today’s Hacking Lesson: MUST be from Disclosed/Critical Thinking via connector_gmail; include <a href> + 3–5 takeaways + 'Source: …'. Newsletter Highlights: 2–4 links. Learning Queue: 3–5 links with rationale. Health & Family: 1–2 bullets.\n"
         "- General: No duplicates across sections; no placeholders; avoid sensitive identifiers; every referenced resource includes a clickable link.\n"
     )
 
@@ -63,6 +67,20 @@ def generate_plan_via_openai_mcp(persona: Dict[str, Any], timezone: str, now: dt
             {"type": "connector", "connector": {"id": connector_gmail}},
             {"type": "connector", "connector": {"id": connector_calendar}},
         ]
+        # If using GPT-5, set reasoning + verbosity and require the allowed tools
+        tool_choice = {
+            "type": "allowed_tools",
+            "mode": "required",
+            "tools": [
+                {"type": "connector", "connector": {"id": connector_gmail}},
+                {"type": "connector", "connector": {"id": connector_calendar}},
+            ],
+        }
+        kwargs = {}
+        if model.startswith("gpt-5"):
+            kwargs["reasoning"] = {"effort": os.getenv("OPENAI_REASONING_EFFORT", "medium")}
+            kwargs["text"] = {"verbosity": os.getenv("OPENAI_TEXT_VERBOSITY", "high")}
+
         resp = client.responses.create(
             model=model,
             input=[
@@ -70,7 +88,8 @@ def generate_plan_via_openai_mcp(persona: Dict[str, Any], timezone: str, now: dt
                 {"role": "user", "content": user},
             ],
             tools=tools,
-            temperature=0.2,
+            tool_choice=tool_choice,
+            **kwargs,
         )
         content = getattr(resp, "output_text", None)
         if content and isinstance(content, str) and "<html" in content.lower():
@@ -217,6 +236,11 @@ def generate_plan_via_openai_local(
         from openai import OpenAI  # type: ignore
 
         client = OpenAI(api_key=api_key)
+        kwargs = {}
+        if model.startswith("gpt-5"):
+            kwargs["reasoning"] = {"effort": os.getenv("OPENAI_REASONING_EFFORT", "medium")}
+            kwargs["text"] = {"verbosity": os.getenv("OPENAI_TEXT_VERBOSITY", "high")}
+
         resp = client.responses.create(
             model=model,
             input=[
@@ -224,7 +248,7 @@ def generate_plan_via_openai_local(
                 {"role": "user", "content": user_prompt},
                 {"role": "user", "content": f"JSON:\n{content_json}"},
             ],
-            temperature=0.2,
+            **kwargs,
         )
         out = getattr(resp, "output_text", None)
         if out and "<html" in out.lower():
