@@ -198,14 +198,20 @@ WEASYPRINT_ENABLED=true
 WEASYPRINT_ENABLED=false
 ```
 
-### Provider Selection
+### Provider Selection (default: openai_local)
 
 ```bash
-# Use OpenAI connectors (default, recommended)
+# OpenAI connectors (model fetches Gmail/Calendar itself)
 LLM_PROVIDER=openai_connectors
 
-# Use fallback template (requires local OAuth)
+# Local OpenAI (server fetches data, AI curates/filters, outputs HTML) — DEFAULT
+LLM_PROVIDER=openai_local
+
+# Template fallback (no AI, fastest)
 LLM_PROVIDER=template
+
+# Enforce AI-only (disable template fallback) — DEFAULT
+AI_CURATION_ONLY=true
 ```
 
 ## 🔄 Fallback Mode (Template-Based, No LLM)
@@ -275,3 +281,34 @@ Private project - see owner for details.
 ---
 
 **Questions?** See AGENTS.md for detailed architecture and implementation notes.
+
+## 🍽️ Enrichment (Hacking Lesson + Miami Eats)
+
+Optional features enrich the daily plan when using the local/template path:
+
+- Hacking Lesson: Fetches one article from email links, extracts a readable summary (readability-lxml), and promotes it as “Today’s Hacking Lesson”.
+- Learning Queue: Builds a short queue (up to 5) from links found in your inbox.
+- Miami Eats: Suggests 2–3 restaurants in Miami via Yelp Fusion API (if `YELP_API_KEY` is set), or falls back to a small static list.
+- Newsletter Highlights: Extracts 2–3 top links from the preferred newsletter (Disclosed or Critical Thinking) and lists them for quick reading.
+
+Enable in `.env`:
+
+```
+ENABLE_WEB_ENRICHMENT=true
+YELP_API_KEY=<optional>
+NEWSLETTER_SENDERS=drop@disclosed.news,critical-thinking@mail.beehiiv.com
+ENABLE_ENRICHMENT_CACHE=true
+ENRICHMENT_TTL_HOURS=24
+```
+
+Notes:
+- If enrichment fails or no links are found, sections still render with a helpful message.
+- For stricter privacy, keep enrichment off; the app won’t fetch article contents.
+ - Newsletter preference: If available, the app prefers the latest email from Disclosed (`drop@disclosed.news`) or Critical Thinking (`critical-thinking@mail.beehiiv.com`) as the “Today’s Hacking Lesson”.
+- Caching: Newsletter summaries and highlights are cached on disk for 24h (`secrets/cache/`) to avoid repeated parsing.
+
+## 🧠 AI Curation vs Template
+
+- `openai_connectors`: The model uses built-in connectors to fetch your data and writes the full HTML plan. Best if your API key supports connectors.
+- `openai_local`: The server fetches Gmail/Calendar locally, sends a condensed JSON bundle to OpenAI, and the model produces the final HTML. This “filters everything through AI”, even without connectors.
+- `template`: Fastest path that renders locally and doesn’t use AI.

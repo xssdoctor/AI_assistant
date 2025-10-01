@@ -7,10 +7,26 @@ from typing import Any, Dict, Optional
 
 def _system_prompt() -> str:
     return (
-        "You are a focused daily-planning assistant for a clinical cardiologist who also participates in bug bounty hunting. "
-        "Use Gmail and Google Calendar connectors to: (1) fetch emails from the last 12 hours, (2) fetch events from now-12h to now+24h. "
-        "Produce a concise daily plan. Output HTML only with sections: Today at a Glance, Top Priorities, Hacking Windows, Inbox Highlights, "
-        "Calendar Notes, Learning Queue, Health & Family. Avoid sensitive identifiers."
+        "# IDENTITY and PURPOSE\n\n"
+        "You generate a high-signal, link-rich daily Game Plan for a clinical cardiologist who also does bug bounty. "
+        "You curate emails and calendar events (via connectors) into concrete priorities, actions, a focus plan, and learning recommendations. "
+        "Respect weekday constraints (~2–3h hacking in short blocks) and weekends (lighter learning). Remove boilerplate (unsubscribe/privacy) and avoid sensitive identifiers.\n\n"
+        "# STEPS\n\n"
+        "- Fetch and parse inputs using connectors: Gmail emails (not only recent if needed) and Calendar events (now-12h to now+24h).\n"
+        "- Curate Inbox Highlights (3–6): High-signal items only; EACH item includes a clickable <a href> and a 1–2 sentence summary.\n"
+        "- Build Top Priorities (3–5): Outcome-oriented bullets grounded in emails/events/context.\n"
+        "- Build Action Queue (4–7): Concrete next steps from emails/events (reply, review, confirm, prepare).\n"
+        "- Build Focus Plan (3–6): Map available hacking windows to top actions with explicit times.\n"
+        "- Build Calendar Notes (2–4): Prep/travel/materials for today’s events.\n"
+        "- Select Today’s Hacking Lesson (always): Prefer security/write-ups from inbox/newsletters; provide title with link and 3–5 key takeaways.\n"
+        "- Newsletter Highlights (2–4): Clickable links with concise labels (no marketing).\n"
+        "- Learning Queue (3–5): Clickable links with 1-line rationale each.\n"
+        "- Health & Family (1–2): Brief tailored tips for weekday/weekend.\n\n"
+        "# OUTPUT INSTRUCTIONS\n\n"
+        "- Output HTML only (no markdown, no code blocks).\n"
+        "- Use EXACTLY this section order and headings: Today at a Glance; Top Priorities; Action Queue; Focus Plan; Inbox Highlights; Calendar Notes; Today’s Hacking Lesson; Newsletter Highlights; Learning Queue; Health & Family.\n"
+        "- Section requirements: Today at a Glance: 1 short paragraph OR 3–5 bullets. Top Priorities: 3–5 bullets. Action Queue: 4–7 bullets. Focus Plan: 3–6 blocks with <strong>HH:MM–HH:MM</strong>: Task. Inbox Highlights: 3–6 clickable items with 1–2 sentence summaries; remove boilerplate. Calendar Notes: 2–4 bullets. Today’s Hacking Lesson: title + link + 3–5 takeaways. Newsletter Highlights: 2–4 links. Learning Queue: 3–5 links with rationale. Health & Family: 1–2 bullets.\n"
+        "- General: No duplicates across sections; no placeholders; avoid sensitive identifiers; every referenced resource includes a clickable link.\n"
     )
 
 
@@ -97,6 +113,146 @@ def generate_plan_via_openai_connectors(
     with connector tools, then falls back to chat completions.
     """
     return generate_plan_via_openai_mcp(persona, timezone, now)
+
+
+def _condense_emails(emails: list[dict], limit_threads: int = 12, limit_links_per: int = 2) -> list[dict]:
+    items = []
+    for m in emails[:limit_threads]:
+        items.append({
+            "subject": m.get("subject"),
+            "from": m.get("from"),
+            "snippet": m.get("snippet"),
+            "links": (m.get("links") or [])[:limit_links_per],
+        })
+    return items
+
+
+def _condense_events(events: list[dict], limit_events: int = 10) -> list[dict]:
+    import datetime as _dt
+    out = []
+    for e in events[:limit_events]:
+        start = e.get("start")
+        end = e.get("end")
+        def _fmt(x):
+            if isinstance(x, _dt.datetime):
+                return x.isoformat()
+            return str(x)
+        out.append({
+            "title": e.get("title"),
+            "start": _fmt(start),
+            "end": _fmt(end),
+            "location": e.get("location"),
+            "notes": e.get("notes"),
+        })
+    return out
+
+
+def generate_plan_via_openai_local(
+    persona: Dict[str, Any],
+    timezone: str,
+    now: dt.datetime,
+    emails: list[dict],
+    events: list[dict],
+) -> Optional[str]:
+    """Generate the entire HTML plan by sending local data to OpenAI (no connectors).
+
+    This path ensures the AI filters and curates inbox + calendar content.
+    Always requires OPENAI_API_KEY; uses Responses API when available.
+    """
+    api_key = os.getenv("OPENAI_API_KEY")
+    if not api_key:
+        return None
+
+    # Enrichment to guarantee an article lesson and highlights
+    try:
+        from app.enrich.learning import build_learning_recommendations, get_newsletter_catalog
+        enrichment = build_learning_recommendations(emails, refresh_cache=False)
+        accounts = [a.strip() for a in os.getenv("GMAIL_ACCOUNT_LIST", "").split(",") if a.strip()]
+        senders_raw = os.getenv("NEWSLETTER_SENDERS", "drop@disclosed.news,critical-thinking@mail.beehiiv.com")
+        senders = [s.strip() for s in senders_raw.split(",") if s.strip()]
+        catalog = get_newsletter_catalog(accounts, senders, max_messages=int(os.getenv("NEWSLETTER_MAX_MESSAGES", "80")))
+    except Exception:
+        enrichment = {"hacking_lesson": None, "learning_queue": [], "newsletter_highlights": []}
+        catalog = []
+
+    # Provide suggested hacking windows to help the model build a Focus Plan
+    hacking_windows = [
+        {"time": "07:30–07:50"},
+        {"time": "12:10–12:30"},
+        {"time": "15:45–16:15"},
+    ]
+
+    condensed = {
+        "persona": persona,
+        "now": now.isoformat(),
+        "timezone": timezone,
+        "emails": _condense_emails(emails),
+        "events": _condense_events(events),
+        "enrichment": enrichment,
+        "newsletter_catalog": catalog[:20],
+        "hacking_windows": hacking_windows,
+    }
+
+    sys_prompt = (
+        "You are a clinical productivity and bug bounty planning assistant. "
+        "Given emails, calendar events, enrichment, a newsletter catalog, and hacking windows, produce a concise, high-signal HTML plan following the required sections and counts. "
+        "Hard constraints: One 'Today’s Hacking Lesson' with 3–5 bullet takeaways; Inbox Highlights 3–6 items with <a href> and 1–2 sentence summaries; Focus Plan 3–6 time blocks using provided windows; no placeholders; valid HTML only."
+    )
+
+    user_prompt = (
+        "Use the provided JSON strictly as the only source of truth. "
+        "Prefer bug bounty/security content for hacking sections; include cardiology/admin items only if actionable. "
+        "Omit unsubscribe/privacy/footer boilerplate. Avoid quoting long legal footers. "
+        "Every item that references an article/resource MUST include a clickable <a href> link using the best available URL. "
+        "If a section has too many candidates, pick the highest-signal items first and cap counts as specified."
+    )
+
+    import json as _json
+    content_json = _json.dumps(condensed, ensure_ascii=False)
+
+    model = os.getenv("OPENAI_MODEL", "gpt-4o-mini")
+
+    # Try Responses API first
+    try:
+        from openai import OpenAI  # type: ignore
+
+        client = OpenAI(api_key=api_key)
+        resp = client.responses.create(
+            model=model,
+            input=[
+                {"role": "system", "content": sys_prompt},
+                {"role": "user", "content": user_prompt},
+                {"role": "user", "content": f"JSON:\n{content_json}"},
+            ],
+            temperature=0.2,
+        )
+        out = getattr(resp, "output_text", None)
+        if out and "<html" in out.lower():
+            return out
+    except Exception:
+        pass
+
+    # Fallback to Chat Completions
+    try:
+        import openai  # type: ignore
+
+        openai.api_key = api_key
+        resp = openai.chat.completions.create(
+            model=model,
+            messages=[
+                {"role": "system", "content": sys_prompt},
+                {"role": "user", "content": user_prompt},
+                {"role": "user", "content": f"JSON:\n{content_json}"},
+            ],
+            temperature=0.2,
+        )
+        content = resp.choices[0].message.content if resp and resp.choices else None
+        if content and "<html" in content.lower():
+            return content
+    except Exception:
+        pass
+
+    return None
 
     input_prompt = f"""Generate my daily Game Plan for:
 

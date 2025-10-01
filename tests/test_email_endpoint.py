@@ -7,6 +7,7 @@ def test_email_endpoint(monkeypatch):
 
     # Force template path and disable PDF for deterministic test
     monkeypatch.setenv("LLM_PROVIDER", "template")
+    monkeypatch.setenv("AI_CURATION_ONLY", "false")
     monkeypatch.setenv("WEASYPRINT_ENABLED", "false")
     monkeypatch.setenv("REPORT_RECIPIENTS", "tester@example.com")
     monkeypatch.setenv("API_TOKEN", "test-token")
@@ -27,4 +28,3 @@ def test_email_endpoint(monkeypatch):
     assert data["message_id"] == "msg-123"
     assert data["recipients"] == ["tester@example.com"]
     assert data["pdf"] is False
-

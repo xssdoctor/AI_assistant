@@ -15,6 +15,8 @@ google-auth-oauthlib>=1.2.0
 
 # PDF rendering (optional; endpoint falls back to HTML if unavailable)
 weasyprint>=62.0
+readability-lxml>=0.8.1
+beautifulsoup4>=4.12.3
 
 # Dev
 black>=24.4.0

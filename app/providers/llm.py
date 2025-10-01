@@ -19,6 +19,7 @@ def generate_plan_html(
     events: List[Dict[str, Any]],
     timezone: str,
     now: dt.datetime,
+    refresh_cache: bool = False,
 ) -> str:
     """Stub implementation that composes a reasonable plan via template.
     Replace this with a call to an LLM that produces structured sections.
@@ -42,19 +43,41 @@ def generate_plan_html(
     ]
 
     # Extract a lightweight learning queue from email links
-    learning_queue = []
-    for m in emails[:5]:
-        for url in (m.get("links") or [])[:2]:
-            learning_queue.append({"title": None, "url": url})
-            if len(learning_queue) >= 5:
-                break
-        if len(learning_queue) >= 5:
-            break
+    from app.enrich.learning import build_learning_recommendations
+    from app.enrich.actions import build_action_queue
+    from app.providers.restaurants import discover_miami_restaurants
 
-    health_family = [
-        "Short walk after lunch; hydrate between clinics",
-        "Evening wind-down with family; no screens after 21:30",
+    enrichment = build_learning_recommendations(emails, refresh_cache=refresh_cache)
+    learning_queue = enrichment.get("learning_queue", [])
+    hacking_lesson = enrichment.get("hacking_lesson")
+    newsletter_highlights = enrichment.get("newsletter_highlights", [])
+    newsletter_source = enrichment.get("newsletter_source")
+    miami_eats = discover_miami_restaurants(limit=3)
+
+    action_queue = build_action_queue(emails, events, now)
+
+    # Simple Focus Plan: map top actions to hacking windows deterministically
+    focus_plan = []
+    for i, hw in enumerate(hacking_windows):
+        if i < len(action_queue):
+            focus_plan.append({"time": hw["time"], "task": action_queue[i]})
+
+    # Dynamic health/family tips
+    weekday_tips = [
+        "Take a 10-minute walk after lunch; hydrate between clinics",
+        "2-minute breathing exercise before first afternoon patient",
+        "Stand and stretch between each patient block",
     ]
+    weekend_tips = [
+        "Plan a short outdoor activity with family",
+        "Prep a healthy dinner; screen-light evening",
+        "30-minute reading with kids; no screens after 21:00",
+    ]
+    is_weekend = now.weekday() >= 5
+    tip_pool = weekend_tips if is_weekend else weekday_tips
+    # Deterministic pick by day-of-year to avoid repetition
+    day_idx = int(now.strftime("%j"))
+    health_family = [tip_pool[day_idx % len(tip_pool)]]
 
     env = _jinja_env()
     tmpl = env.get_template("game_plan.html")
@@ -64,10 +87,15 @@ def generate_plan_html(
         emails=emails,
         events=events,
         priorities=priorities,
+        action_queue=action_queue,
+        focus_plan=focus_plan,
         hacking_windows=hacking_windows,
         calendar_notes=calendar_notes,
         learning_queue=learning_queue,
+        hacking_lesson=hacking_lesson,
+        newsletter_highlights=newsletter_highlights,
+        newsletter_source=newsletter_source,
+        miami_eats=miami_eats,
         health_family=health_family,
     )
     return html
-

@@ -1,14 +1,14 @@
 from __future__ import annotations
 
 import os
-from flask import Flask, jsonify, make_response
+from flask import Flask, jsonify, make_response, request
 from dotenv import load_dotenv
 
 from .auth import require_api_key
 from .providers.gmail import fetch_recent_emails
 from .providers.calendar import fetch_events
 from .providers.llm import generate_plan_html
-from .providers.llm_openai import generate_plan_via_openai_connectors
+from .providers.llm_openai import generate_plan_via_openai_connectors, generate_plan_via_openai_local
 from .render.pdf import html_to_pdf
 from .utils.time import now_tz, window_for_plan
 from .notify.gmail_send import send_plan_via_gmail
@@ -36,8 +36,10 @@ def game_plan():
         "weekday_hacking_hours": 2.5,
         "weekend_hacking_hours": 2.5,
     }
+    refresh = request.args.get("refresh") in {"1", "true", "yes"}
     html = None
     plan_path = ""
+    refresh = request.args.get("refresh") in {"1", "true", "yes"}
 
     # Primary path: Use GPT-5 with OpenAI connectors (Gmail + Google Calendar)
     # Connectors use OAuth tokens from local storage but OpenAI handles the API calls
@@ -50,20 +52,35 @@ def game_plan():
         html = generate_plan_via_openai_connectors(
             persona, tz, now, accounts, accounts)
         plan_path = "mcp"
+    elif llm_provider == "openai_local":
+        # Fetch locally then let OpenAI curate and render the plan
+        emails = fetch_recent_emails(accounts, start)
+        events = fetch_events(calendars, start, end)
+        app.logger.info("path=openai_local emails=%s events=%s", len(emails or []), len(events or []))
+        html = generate_plan_via_openai_local(persona, tz, now, emails, events)
+        plan_path = "openai_local"
 
     if not html:
+        # If AI-only is enforced, do not fall back to template rendering
+        if os.getenv("AI_CURATION_ONLY", "false").lower() in {"true", "1", "yes"}:
+            app.logger.error("ai_curation_unavailable provider=%s", llm_provider)
+            return jsonify({
+                "ok": False,
+                "error": "AI curation unavailable. Set OPENAI_API_KEY and choose LLM_PROVIDER=openai_local or openai_connectors.",
+            }), 503
+
         # Fallback path: Local Google API fetch + template rendering
-        # Used if OpenAI connectors fail or LLM_PROVIDER set to "template"
         emails = fetch_recent_emails(accounts, start)
         events = fetch_events(calendars, start, end)
         plan_path = "google" if (emails or events) else "template"
         app.logger.info(
-            "path=%s emails=%s events=%s rendering=template",
+            "path=%s emails=%s events=%s rendering=template refresh=%s",
             plan_path,
             len(emails or []),
             len(events or []),
+            refresh,
         )
-        html = generate_plan_html(persona, emails, events, tz, now)
+        html = generate_plan_html(persona, emails, events, tz, now, refresh_cache=refresh)
 
     pdf = None
     if os.getenv("WEASYPRINT_ENABLED", "true").lower() in {"true", "1", "yes"}:
@@ -111,6 +128,7 @@ def game_plan_email():
         "weekday_hacking_hours": 2.5,
         "weekend_hacking_hours": 2.5,
     }
+    refresh = request.args.get("refresh") in {"1", "true", "yes"}
 
     # Try connectors path first if configured
     html = None
@@ -121,15 +139,23 @@ def game_plan_email():
 
     # Fallback to local fetch + template
     if not html:
+        if os.getenv("AI_CURATION_ONLY", "false").lower() in {"true", "1", "yes"}:
+            app.logger.error("ai_curation_unavailable provider=%s (email)", llm_provider)
+            return jsonify({
+                "ok": False,
+                "error": "AI curation unavailable. Set OPENAI_API_KEY and choose LLM_PROVIDER=openai_local or openai_connectors.",
+            }), 503
+
         emails = fetch_recent_emails(accounts, start)
         events = fetch_events(calendars, start, end)
         app.logger.info(
-            "path=%s emails=%s events=%s rendering=template for email",
+            "path=%s emails=%s events=%s rendering=template for email refresh=%s",
             "google" if (emails or events) else "template",
             len(emails or []),
             len(events or []),
+            refresh,
         )
-        html = generate_plan_html(persona, emails, events, tz, now)
+        html = generate_plan_html(persona, emails, events, tz, now, refresh_cache=refresh)
 
     # Render PDF if possible
     pdf = None

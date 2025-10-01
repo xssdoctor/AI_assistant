@@ -46,6 +46,19 @@
     </section>
 
     <section class="section">
+      <h2>Action Queue</h2>
+      {% if action_queue %}
+        <ul>
+          {% for act in action_queue %}
+            <li>{{ act }}</li>
+          {% endfor %}
+        </ul>
+      {% else %}
+        <p>No urgent actions detected.</p>
+      {% endif %}
+    </section>
+
+    <section class="section">
       <h2>Hacking Windows</h2>
       {% if hacking_windows %}
         <ul>
@@ -55,6 +68,19 @@
         </ul>
       {% else %}
         <p>Short blocks only; pick one focus area.</p>
+      {% endif %}
+    </section>
+
+    <section class="section">
+      <h2>Focus Plan</h2>
+      {% if focus_plan %}
+        <ul>
+          {% for fp in focus_plan %}
+            <li><strong>{{ fp.time }}</strong>: {{ fp.task }}</li>
+          {% endfor %}
+        </ul>
+      {% else %}
+        <p>No focus plan generated.</p>
       {% endif %}
     </section>
 
@@ -98,6 +124,39 @@
     </section>
 
     <section class="section">
+      <h2>Today's Hacking Lesson</h2>
+      {% if hacking_lesson %}
+        <p><strong><a href="{{ hacking_lesson.url }}">{{ hacking_lesson.title }}</a></strong></p>
+        {% if newsletter_source %}
+          <p class="small muted">Source: {{ 'Disclosed' if 'disclosed.news' in newsletter_source else ('Critical Thinking' if 'beehiiv' in newsletter_source else newsletter_source) }}</p>
+        {% endif %}
+        <p>{{ hacking_lesson.summary }}</p>
+      {% else %}
+        <p>No article extracted today. Skim inbox links for a quick read.</p>
+      {% endif %}
+    </section>
+
+    {% if newsletter_highlights and newsletter_highlights|length > 0 %}
+    <section class="section">
+      <h2>Newsletter Highlights</h2>
+      <ul>
+        {% for item in newsletter_highlights %}
+          <li><a href="{{ item.url }}">{{ item.title or item.url }}</a></li>
+        {% endfor %}
+      </ul>
+    </section>
+    {% endif %}
+
+    <section class="section">
+      <h2>Miami Eats</h2>
+      <ul>
+        {% for r in miami_eats %}
+          <li><a href="{{ r.url }}">{{ r.name }}</a>{% if r.note %} — {{ r.note }}{% endif %}</li>
+        {% endfor %}
+      </ul>
+    </section>
+
+    <section class="section">
       <h2>Health & Family</h2>
       <ul>
         {% for tip in health_family %}
@@ -107,4 +166,3 @@
     </section>
   </body>
   </html>
-

@@ -29,6 +29,8 @@ dist/
 # Secrets
 secrets/tokens/*
 !secrets/tokens/.gitkeep
+secrets/cache/*
+!secrets/cache/.gitkeep
 secrets/*.json
 !secrets/*.example.json
 *.pem
