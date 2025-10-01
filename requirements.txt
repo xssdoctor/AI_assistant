@@ -1,0 +1,22 @@
+flask>=3.0.0
+jinja2>=3.1.0
+python-dotenv>=1.0.0
+requests>=2.31.0
+pydantic>=2.7.0
+
+# OpenAI API with connector support
+openai>=1.40.0
+
+# Google APIs (fetchers; can be deferred until needed)
+google-api-python-client>=2.134.0
+google-auth>=2.30.0
+google-auth-oauthlib>=1.2.0
+
+# PDF rendering (optional; endpoint falls back to HTML if unavailable)
+weasyprint>=62.0
+
+# Dev
+black>=24.4.0
+isort>=5.13.0
+flake8>=7.0.0
+pytest>=8.2.0

@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Daily Game Plan</title>
+    <style>
+      body { font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; margin: 2rem; color: #1e293b; }
+      h1 { font-size: 1.75rem; margin-bottom: 0.25rem; }
+      h2 { font-size: 1.25rem; margin-top: 1.5rem; }
+      p, li { line-height: 1.4; }
+      .muted { color: #64748b; }
+      .section { margin-top: 1rem; }
+      ul { padding-left: 1.2rem; }
+      a { color: #0ea5e9; text-decoration: none; }
+      a:hover { text-decoration: underline; }
+      .small { font-size: 0.9rem; }
+    </style>
+  </head>
+  <body>
+    <header>
+      <h1>Daily Game Plan</h1>
+      <div class="muted small">{{ today_human }} — {{ timezone }}</div>
+    </header>
+
+    <section class="section">
+      <h2>Today at a Glance</h2>
+      {% if events and events|length > 0 %}
+        <ul>
+          {% for e in events %}
+            <li><strong>{{ e.start.strftime('%H:%M') }}–{{ e.end.strftime('%H:%M') }}</strong> — {{ e.title }}{% if e.location %} ({{ e.location }}){% endif %}</li>
+          {% endfor %}
+        </ul>
+      {% else %}
+        <p>No events in the next 24 hours.</p>
+      {% endif %}
+    </section>
+
+    <section class="section">
+      <h2>Top Priorities</h2>
+      <ul>
+        {% for item in priorities %}
+          <li>{{ item }}</li>
+        {% endfor %}
+      </ul>
+    </section>
+
+    <section class="section">
+      <h2>Hacking Windows</h2>
+      {% if hacking_windows %}
+        <ul>
+          {% for hw in hacking_windows %}
+            <li><strong>{{ hw.time }}</strong>: {{ hw.focus }}</li>
+          {% endfor %}
+        </ul>
+      {% else %}
+        <p>Short blocks only; pick one focus area.</p>
+      {% endif %}
+    </section>
+
+    <section class="section">
+      <h2>Inbox Highlights</h2>
+      {% if emails and emails|length > 0 %}
+        <ul>
+          {% for m in emails %}
+            <li><strong>{{ m.subject }}</strong> — {{ m.snippet }}
+              {% if m.links and m.links|length > 0 %}
+                <div class="small">
+                  {% for url in m.links %}
+                    <div>• <a href="{{ url }}">{{ url }}</a></div>
+                  {% endfor %}
+                </div>
+              {% endif %}
+            </li>
+          {% endfor %}
+        </ul>
+      {% else %}
+        <p>Nothing urgent from the last 12 hours.</p>
+      {% endif %}
+    </section>
+
+    <section class="section">
+      <h2>Calendar Notes</h2>
+      <ul>
+        {% for note in calendar_notes %}
+          <li>{{ note }}</li>
+        {% endfor %}
+      </ul>
+    </section>
+
+    <section class="section">
+      <h2>Learning Queue</h2>
+      <ul>
+        {% for link in learning_queue %}
+          <li><a href="{{ link.url }}">{{ link.title or link.url }}</a></li>
+        {% endfor %}
+      </ul>
+    </section>
+
+    <section class="section">
+      <h2>Health & Family</h2>
+      <ul>
+        {% for tip in health_family %}
+          <li>{{ tip }}</li>
+        {% endfor %}
+      </ul>
+    </section>
+  </body>
+  </html>
+
